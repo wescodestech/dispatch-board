@@ -20,6 +20,17 @@ const DEMO_ACCOUNTS = [
   { username: "supervisor", role: "Supervisor", name: "Priya Shah", blurb: "Watch the whole desk" },
 ];
 
+const LOGIN_SLIDES = [
+  "/login/01-hydrant-crew.jpg",
+  "/login/02-hydrant-street.jpg",
+  "/login/03-pipe-leak.jpg",
+  "/login/04-underground.jpg",
+  "/login/05-linemen.jpg",
+  "/login/06-pole-crew.jpg",
+  "/login/07-transformer.jpg",
+  "/login/08-storm-crew.jpg",
+];
+
 export default function HomePage() {
   const [session, setSession] = useState<Session | null>(null);
   const [username, setUsername] = useState("dispatch");
@@ -44,6 +55,7 @@ export default function HomePage() {
   const [now, setNow] = useState(() => new Date());
   const [draftTrade, setDraftTrade] = useState("water");
   const [draftPriority, setDraftPriority] = useState("urgent");
+  const [slide, setSlide] = useState(0);
 
   async function refresh(token: string) {
     const [nextOrders, nextCrews, nextDistricts] = await Promise.all([
@@ -75,6 +87,15 @@ export default function HomePage() {
     const timer = window.setInterval(() => setNow(new Date()), 30000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (session) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const timer = window.setInterval(() => {
+      setSlide((current) => (current + 1) % LOGIN_SLIDES.length);
+    }, 5200);
+    return () => window.clearInterval(timer);
+  }, [session]);
 
   useEffect(() => {
     if (!notice) return;
@@ -280,6 +301,12 @@ export default function HomePage() {
     return (
       <div className="login-shell">
         <section className="login-brand">
+          <div className="login-photos" aria-hidden="true">
+            {LOGIN_SLIDES.map((src, index) => (
+              <img key={src} src={src} alt="" className={index === slide ? "active" : ""} />
+            ))}
+          </div>
+          <div className="login-shade" aria-hidden="true" />
           <div className="brand-lockup">
             <span className="brand-orb" />
             <div>
