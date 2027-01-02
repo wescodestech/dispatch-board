@@ -24,9 +24,9 @@ Password for every account is `redcedar`.
 
 ## Demo path
 
-1. Sign in as `dispatch` and create a work order.
-2. Assign a crew whose trade matches the job.
-3. Sign out, then sign in as `crew`.
+1. Sign in as `dispatch` from the CAD desk and open a work order.
+2. Select the job pin and dispatch a crew whose trade matches the job.
+3. Check out, then sign in as `crew`.
 4. Mark the assigned job in progress, then complete it.
 5. Reload the page and confirm the work order stays `COMPLETE`.
 
