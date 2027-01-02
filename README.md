@@ -2,6 +2,8 @@
 
 City of Redcedar Utilities field dispatch is a local demo for a fictional municipal utility. Dispatchers open water and electric work orders, assign a crew, and crew leads advance the job from the field. The board keeps the result after reload.
 
+![Redcedar CAD desk](docs/demo.gif)
+
 ## Run locally
 
 ```bash
