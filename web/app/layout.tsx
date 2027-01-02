@@ -1,20 +1,22 @@
 import type { ReactNode } from "react";
-import { Fraunces, IBM_Plex_Mono, Outfit } from "next/font/google";
+import { Barlow, Barlow_Condensed, Share_Tech_Mono } from "next/font/google";
 import "./globals.css";
 
-const display = Fraunces({
+const sans = Barlow({
   subsets: ["latin"],
-  variable: "--font-display",
-});
-
-const sans = Outfit({
-  subsets: ["latin"],
+  weight: ["400", "500", "600"],
   variable: "--font-sans",
 });
 
-const mono = IBM_Plex_Mono({
+const display = Barlow_Condensed({
   subsets: ["latin"],
-  weight: ["400", "500"],
+  weight: ["500", "600", "700"],
+  variable: "--font-display",
+});
+
+const mono = Share_Tech_Mono({
+  subsets: ["latin"],
+  weight: "400",
   variable: "--font-mono",
 });
 
@@ -26,7 +28,7 @@ export const metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body className={`${display.variable} ${sans.variable} ${mono.variable}`}>{children}</body>
+      <body className={`${sans.variable} ${display.variable} ${mono.variable}`}>{children}</body>
     </html>
   );
 }

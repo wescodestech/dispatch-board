@@ -2,22 +2,13 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
-import {
-  COLUMNS,
-  PRIORITY_RANK,
-  clockTime,
-  initials,
-  relativeTime,
-  roleLabel,
-  titleCase,
-} from "../lib/format";
+import { PRIORITY_RANK, clockTime, relativeTime, roleLabel, titleCase } from "../lib/format";
 import type { Crew, District, Session, WorkOrder } from "../lib/types";
-import { IconClock, IconClose, IconPin, IconPlus, IconSearch, TradeIcon } from "./icons";
 
 const DEMO_ACCOUNTS = [
-  { username: "dispatch", role: "Dispatcher", name: "Dana Ruiz", blurb: "Open and assign jobs" },
-  { username: "crew", role: "Crew lead", name: "Ellis Grant", blurb: "Advance field work" },
-  { username: "supervisor", role: "Supervisor", name: "Priya Shah", blurb: "Watch the whole desk" },
+  { username: "dispatch", role: "Dispatcher", name: "Dana Ruiz" },
+  { username: "crew", role: "Crew lead", name: "Ellis Grant" },
+  { username: "supervisor", role: "Supervisor", name: "Priya Shah" },
 ];
 
 const LOGIN_SLIDES = [
@@ -30,6 +21,20 @@ const LOGIN_SLIDES = [
   "/login/07-transformer.jpg",
   "/login/08-storm-crew.jpg",
 ];
+
+const DISTRICT_ANCHORS: Record<string, { x: number; y: number }> = {
+  North: { x: 22, y: 26 },
+  East: { x: 70, y: 28 },
+  River: { x: 24, y: 70 },
+};
+
+function pinPosition(order: WorkOrder, index: number) {
+  const anchor = DISTRICT_ANCHORS[order.district.name] ?? { x: 48, y: 48 };
+  return {
+    x: Math.min(88, anchor.x + (index % 3) * 8),
+    y: Math.min(86, anchor.y + Math.floor(index / 3) * 10),
+  };
+}
 
 export default function HomePage() {
   const [session, setSession] = useState<Session | null>(null);
@@ -45,7 +50,6 @@ export default function HomePage() {
   const [tradeFilter, setTradeFilter] = useState("all");
   const [districtFilter, setDistrictFilter] = useState("all");
   const [priorityFilter, setPriorityFilter] = useState("all");
-  const [attentionOnly, setAttentionOnly] = useState(false);
   const [statusFilter, setStatusFilter] = useState("all");
   const [crewFilter, setCrewFilter] = useState("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -66,6 +70,7 @@ export default function HomePage() {
     setOrders(nextOrders);
     setCrews(nextCrews);
     setDistricts(nextDistricts);
+    setSelectedId((current) => current || nextOrders[0]?.id || null);
   }
 
   useEffect(() => {
@@ -103,21 +108,6 @@ export default function HomePage() {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setSelectedId(null);
-        setCreateOpen(false);
-      }
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        document.getElementById("board-search")?.focus();
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
   const filteredOrders = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return orders
@@ -125,12 +115,6 @@ export default function HomePage() {
         if (tradeFilter !== "all" && order.trade !== tradeFilter) return false;
         if (districtFilter !== "all" && order.district.name !== districtFilter) return false;
         if (priorityFilter !== "all" && order.priority !== priorityFilter) return false;
-        if (
-          attentionOnly &&
-          (order.status === "COMPLETE" || (order.priority !== "urgent" && order.priority !== "emergency"))
-        ) {
-          return false;
-        }
         if (statusFilter !== "all" && order.status !== statusFilter) return false;
         if (crewFilter !== "all") {
           const crew = crews.find((item) => item.id === crewFilter);
@@ -158,30 +142,24 @@ export default function HomePage() {
         if (rank !== 0) return rank;
         return (right.createdAt || "").localeCompare(left.createdAt || "");
       });
-  }, [orders, crews, query, tradeFilter, districtFilter, priorityFilter, attentionOnly, statusFilter, crewFilter]);
+  }, [orders, crews, query, tradeFilter, districtFilter, priorityFilter, statusFilter, crewFilter]);
 
-  const metrics = useMemo(
-    () => ({
-      open: orders.filter((item) => item.status === "OPEN").length,
-      assigned: orders.filter((item) => item.status === "ASSIGNED").length,
-      active: orders.filter((item) => item.status === "IN_PROGRESS").length,
-      complete: orders.filter((item) => item.status === "COMPLETE").length,
-      urgent: orders.filter(
-        (item) => item.status !== "COMPLETE" && (item.priority === "urgent" || item.priority === "emergency"),
-      ).length,
-    }),
-    [orders],
-  );
-
-  const selectedOrder = orders.find((order) => order.id === selectedId) ?? null;
+  const selectedOrder = orders.find((order) => order.id === selectedId) ?? filteredOrders[0] ?? null;
   const canCreate = session ? session.user.role !== "CREW_LEAD" : false;
   const canAssign = session ? session.user.role !== "CREW_LEAD" : false;
   const canAdvance = session ? session.user.role !== "DISPATCHER" : false;
+  const liveCount = orders.filter((order) => order.status !== "COMPLETE").length;
+
+  const ticker = useMemo(() => {
+    const latest = [...orders]
+      .sort((left, right) => (right.createdAt || "").localeCompare(left.createdAt || ""))
+      .slice(0, 4)
+      .map((order) => `${order.number} ${order.district.name.toUpperCase()} ${order.trade.toUpperCase()} · ${order.summary}`);
+    return latest.join("  ·  ") || "No live traffic on the radio";
+  }, [orders]);
 
   function matchingCrews(order: WorkOrder) {
-    return crews.filter(
-      (crew) => crew.trade === order.trade && crew.district.id === order.district.id,
-    );
+    return crews.filter((crew) => crew.trade === order.trade && crew.district.id === order.district.id);
   }
 
   function crewLoad(crew: Crew) {
@@ -217,7 +195,7 @@ export default function HomePage() {
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     try {
-      await api(
+      const created = await api<WorkOrder>(
         "/work-orders",
         {
           method: "POST",
@@ -233,6 +211,7 @@ export default function HomePage() {
       );
       formElement.reset();
       setCreateOpen(false);
+      setSelectedId(created.id);
       setNotice("Work order opened");
       await refresh(session.token);
     } catch (err) {
@@ -292,589 +271,391 @@ export default function HomePage() {
     setTradeFilter("all");
     setDistrictFilter("all");
     setPriorityFilter("all");
-    setAttentionOnly(false);
     setStatusFilter("all");
     setCrewFilter("all");
   }
 
   if (!session) {
     return (
-      <div className="login-shell">
-        <section className="login-brand">
+      <div className="login">
+        <section className="login-map">
           <div className="login-photos" aria-hidden="true">
             {LOGIN_SLIDES.map((src, index) => (
               <img key={src} src={src} alt="" className={index === slide ? "active" : ""} />
             ))}
           </div>
           <div className="login-shade" aria-hidden="true" />
-          <div className="brand-lockup">
-            <span className="brand-orb" />
-            <div>
-              <p>City of Redcedar Utilities</p>
-              <strong>Dispatch desk</strong>
-            </div>
+          <div className="kicker">City of Redcedar Utilities</div>
+          <div>
+            <h1>
+              CAD
+              <br />
+              desk
+            </h1>
+            <p>Water and electric jobs, district by district. Check in, take the radio, work the map.</p>
           </div>
-          <div className="login-copy">
-            <p className="eyebrow">Municipal field operations</p>
-            <h1>Every leak, outage, and crew on one live board.</h1>
-            <p>
-              Open a work order, match the right trade and district, then follow the job from
-              assignment to closeout.
-            </p>
-          </div>
-          <div className="login-stats">
-            <article>
-              <span>Water</span>
-              <strong>Mains, hydrants, meters</strong>
-            </article>
-            <article>
-              <span>Electric</span>
-              <strong>Outages and service calls</strong>
-            </article>
-            <article>
-              <span>Districts</span>
-              <strong>North · East · River</strong>
-            </article>
-          </div>
+          <div className="kicker">North · East · River</div>
         </section>
-        <section className="login-panel">
-          <form className="login-card" onSubmit={login}>
-            <p className="eyebrow">Secure sign in</p>
-            <h2>Enter the desk</h2>
-            <p className="muted">Pick a demo role or type a seeded account. Password is redcedar.</p>
-            <div className="role-picks">
-              {DEMO_ACCOUNTS.map((account) => (
-                <button
-                  key={account.username}
-                  className={`role-pick ${username === account.username ? "active" : ""}`}
-                  type="button"
-                  onClick={() => setUsername(account.username)}
-                >
-                  <span>{account.role}</span>
-                  <strong>{account.name}</strong>
-                  <em>{account.blurb}</em>
-                </button>
-              ))}
-            </div>
-            <label>
-              Username
-              <input value={username} onChange={(event) => setUsername(event.target.value)} />
-            </label>
-            <label>
-              Password
-              <input
-                type="password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-              />
-            </label>
-            <button className="primary wide" type="submit">
-              Open field board
-            </button>
-            {error ? <p className="error">{error}</p> : null}
-          </form>
-        </section>
+        <form className="checkin" onSubmit={login}>
+          <h2>Radio check-in</h2>
+          <p>Seeded accounts. Password redcedar.</p>
+          <div className="role-keys">
+            {DEMO_ACCOUNTS.map((account) => (
+              <button
+                key={account.username}
+                type="button"
+                className={username === account.username ? "active" : ""}
+                onClick={() => setUsername(account.username)}
+              >
+                {account.name} · {account.role}
+              </button>
+            ))}
+          </div>
+          <label>
+            Badge
+            <input value={username} onChange={(event) => setUsername(event.target.value)} />
+          </label>
+          <label>
+            Password
+            <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} />
+          </label>
+          <button className="go" type="submit">
+            Take the desk
+          </button>
+          {error ? <p className="error">{error}</p> : null}
+        </form>
       </div>
     );
   }
 
+  const districtPins = new Map<string, number>();
+
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand-lockup compact">
-          <span className="brand-orb" />
-          <div>
-            <p>Redcedar</p>
-            <strong>Utilities</strong>
-          </div>
+    <div className="app">
+      <header className="radio">
+        <strong>Redcedar CAD</strong>
+        <div className="meta">
+          {roleLabel(session.user.role).toUpperCase()} · {now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} ·{" "}
+          {liveCount} LIVE JOBS
         </div>
-
-        <div className="who">
-          <div className="avatar">{initials(session.user.displayName)}</div>
-          <div>
-            <strong>{session.user.displayName}</strong>
-            <span>{roleLabel(session.user.role)}</span>
-          </div>
+        <div className="radio-tools">
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search jobs, streets, crews"
+            aria-label="Search jobs, streets, crews"
+          />
+          {canCreate ? (
+            <button className="ghost" type="button" onClick={() => setCreateOpen(true)}>
+              New job
+            </button>
+          ) : null}
+          <button type="button" onClick={signOut}>
+            Check out
+          </button>
         </div>
+      </header>
+      <div className="ticker">{notice || ticker}</div>
+      {error ? <div className="banner">{error}</div> : null}
+      {loading ? <div className="ticker">Loading the desk…</div> : null}
 
-        <div className="rail-head">
-          <h2>Crews</h2>
+      <div className="console">
+        <nav className="districts">
           <button
-            className={`text-btn ${crewFilter === "all" ? "active" : ""}`}
+            className={districtFilter === "all" ? "active" : ""}
             type="button"
-            onClick={() => setCrewFilter("all")}
+            onClick={() => setDistrictFilter("all")}
           >
             All
           </button>
-        </div>
-        <div className="unit-list">
-          {crews.map((crew) => {
-            const load = crewLoad(crew);
+          {districts.map((district) => (
+            <button
+              key={district.id}
+              className={districtFilter === district.name ? "active" : ""}
+              type="button"
+              onClick={() => setDistrictFilter(district.name)}
+            >
+              {district.name}
+            </button>
+          ))}
+        </nav>
+
+        <div className="map-wrap">
+          <svg viewBox="0 0 800 520" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+            <rect width="800" height="520" fill="#d5cfc2" />
+            <path d="M0 0 H800 V210 H0 Z" fill="#cfc6b4" />
+            <path d="M0 210 H430 V520 H0 Z" fill="#c8d0c4" />
+            <path d="M430 210 H800 V520 H430 Z" fill="#d3cbb8" />
+            <path
+              d="M390 0 C420 80, 360 160, 410 240 C470 330, 430 420, 470 520"
+              fill="none"
+              stroke="#7aa0b0"
+              strokeWidth="28"
+            />
+            <g stroke="#b3aa9a" strokeWidth="8" fill="none">
+              <path d="M40 80 H760" />
+              <path d="M40 160 H760" />
+              <path d="M40 250 H760" />
+              <path d="M40 340 H760" />
+              <path d="M40 430 H760" />
+              <path d="M120 30 V490" />
+              <path d="M250 30 V490" />
+              <path d="M380 30 V490" />
+              <path d="M520 30 V490" />
+              <path d="M660 30 V490" />
+            </g>
+            <text x="70" y="50" fill="#6b6256" fontFamily="Barlow Condensed" fontSize="22" letterSpacing="3">
+              NORTH
+            </text>
+            <text x="560" y="50" fill="#6b6256" fontFamily="Barlow Condensed" fontSize="22" letterSpacing="3">
+              EAST
+            </text>
+            <text x="70" y="500" fill="#6b6256" fontFamily="Barlow Condensed" fontSize="22" letterSpacing="3">
+              RIVER
+            </text>
+          </svg>
+          {filteredOrders.map((order) => {
+            const seen = districtPins.get(order.district.name) ?? 0;
+            districtPins.set(order.district.name, seen + 1);
+            const point = pinPosition(order, seen);
             return (
               <button
-                className={`unit-chip ${crew.trade} ${crewFilter === crew.id ? "active" : ""}`}
-                key={crew.id}
+                key={order.id}
+                className={`pin ${order.priority} ${order.status.toLowerCase()} ${
+                  selectedOrder?.id === order.id ? "selected" : ""
+                }`}
+                style={{ left: `${point.x}%`, top: `${point.y}%` }}
                 type="button"
-                onClick={() => setCrewFilter(crewFilter === crew.id ? "all" : crew.id)}
+                onClick={() => {
+                  setSelectedId(order.id);
+                  setCreateOpen(false);
+                }}
               >
-                <span className={`status-dot ${load ? "busy" : "ready"}`} />
-                <span className="unit-copy">
-                  <strong>{crew.name}</strong>
-                  <span>
-                    {titleCase(crew.trade)} · {crew.district.name}
-                  </span>
-                </span>
-                <em>{load ? `${load} live` : "Ready"}</em>
+                <div className="flag">
+                  {order.number}
+                  <br />
+                  {order.trade}
+                </div>
+                <div className="stem" />
               </button>
             );
           })}
         </div>
-      </aside>
 
-      <section className="workspace">
-        <header className="topbar">
-          <div>
-            <p className="eyebrow">Municipal utilities</p>
-            <h1>Field board</h1>
-          </div>
-          <div className="topbar-tools">
-            <label className="search">
-              <IconSearch />
-              <input
-                id="board-search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search jobs, streets, crews"
-                aria-label="Search jobs, streets, crews"
-              />
-              <kbd>⌘K</kbd>
-            </label>
-            <div className="clock">
-              <IconClock />
-              {now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
-            </div>
-            {canCreate ? (
-              <button className="primary" type="button" onClick={() => setCreateOpen(true)}>
-                <IconPlus />
-                New work order
+        <aside className="ticket">
+          {createOpen ? (
+            <form onSubmit={createOrder}>
+              <div className="wo">New ticket</div>
+              <h2>Open a work order</h2>
+              <label>
+                Trade
+                <select value={draftTrade} onChange={(event) => setDraftTrade(event.target.value)}>
+                  <option value="water">Water</option>
+                  <option value="electric">Electric</option>
+                </select>
+              </label>
+              <label>
+                Priority
+                <select value={draftPriority} onChange={(event) => setDraftPriority(event.target.value)}>
+                  <option value="routine">Routine</option>
+                  <option value="urgent">Urgent</option>
+                  <option value="emergency">Emergency</option>
+                </select>
+              </label>
+              <label>
+                District
+                <select name="district" defaultValue={districts[0]?.name || "North"}>
+                  {districts.map((district) => (
+                    <option key={district.id} value={district.name}>
+                      {district.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Address
+                <input name="address" placeholder="418 Cedar Ave" required />
+              </label>
+              <label>
+                Summary
+                <input name="summary" placeholder="Water main leak at the curb stop" required />
+              </label>
+              <button className="assign" type="submit">
+                Create work order
               </button>
-            ) : null}
-            <button className="ghost" type="button" onClick={signOut}>
-              Sign out
-            </button>
-          </div>
-        </header>
-
-        <div className="metrics">
-          {[
-            { key: "OPEN", label: "Open", value: metrics.open, tone: "open" },
-            { key: "ASSIGNED", label: "Assigned", value: metrics.assigned, tone: "assigned" },
-            { key: "IN_PROGRESS", label: "In progress", value: metrics.active, tone: "active" },
-            { key: "COMPLETE", label: "Complete", value: metrics.complete, tone: "complete" },
-          ].map((metric) => (
-            <button
-              key={metric.key}
-              className={`metric ${metric.tone} ${statusFilter === metric.key ? "active" : ""}`}
-              type="button"
-              onClick={() => setStatusFilter(statusFilter === metric.key ? "all" : metric.key)}
-            >
-              <span>{metric.label}</span>
-              <strong>{metric.value}</strong>
-            </button>
-          ))}
-          <button
-            className={`metric attention ${attentionOnly ? "active" : ""}`}
-            type="button"
-            onClick={() => setAttentionOnly((current) => !current)}
-          >
-            <span>Needs eyes</span>
-            <strong>{metrics.urgent}</strong>
-          </button>
-        </div>
-
-        <div className="filters">
-          <select value={tradeFilter} onChange={(event) => setTradeFilter(event.target.value)}>
-            <option value="all">All trades</option>
-            <option value="water">Water</option>
-            <option value="electric">Electric</option>
-          </select>
-          <select value={districtFilter} onChange={(event) => setDistrictFilter(event.target.value)}>
-            <option value="all">All districts</option>
-            {districts.map((district) => (
-              <option key={district.id} value={district.name}>
-                {district.name}
-              </option>
-            ))}
-          </select>
-          <select value={priorityFilter} onChange={(event) => setPriorityFilter(event.target.value)}>
-            <option value="all">All priorities</option>
-            <option value="emergency">Emergency</option>
-            <option value="urgent">Urgent</option>
-            <option value="routine">Routine</option>
-          </select>
-          {(query ||
-            tradeFilter !== "all" ||
-            districtFilter !== "all" ||
-            priorityFilter !== "all" ||
-            attentionOnly ||
-            statusFilter !== "all" ||
-            crewFilter !== "all") && (
-            <button
-              className="text-btn"
-              type="button"
-              onClick={() => {
-                setQuery("");
-                setTradeFilter("all");
-                setDistrictFilter("all");
-                setPriorityFilter("all");
-                setAttentionOnly(false);
-                setStatusFilter("all");
-                setCrewFilter("all");
-              }}
-            >
-              Clear filters
-            </button>
-          )}
-          <span className="filter-count">
-            {filteredOrders.length} of {orders.length} jobs
-          </span>
-        </div>
-
-        {error ? (
-          <div className="banner error-banner">
-            <span>{error}</span>
-            <button type="button" onClick={() => setError("")}>
-              Dismiss
-            </button>
-          </div>
-        ) : null}
-        {notice ? <div className="toast">{notice}</div> : null}
-
-        {loading ? <div className="loading-bar" /> : null}
-
-        <div className="board">
-          {COLUMNS.filter((column) => statusFilter === "all" || statusFilter === column.key).map(
-            (column) => {
-              const columnOrders = filteredOrders.filter((order) => order.status === column.key);
-              return (
-                <section className={`column ${column.key.toLowerCase()}`} key={column.key}>
-                  <header>
-                    <div>
-                      <h2>{column.label}</h2>
-                      <p>{column.hint}</p>
-                    </div>
-                    <span>{columnOrders.length}</span>
-                  </header>
-                  <div className="column-body">
-                    {columnOrders.length === 0 ? (
-                      <div className="empty-column">No jobs in this lane</div>
-                    ) : (
-                      columnOrders.map((order) => {
-                        const crewOptions = matchingCrews(order);
-                        return (
-                          <article
-                            className={`request-card ${order.trade} ${order.priority} ${
-                              selectedId === order.id ? "selected" : ""
-                            }`}
-                            key={order.id}
-                            onClick={() => setSelectedId(order.id)}
-                          >
-                            <div className="card-top">
-                              <span className="wo">{order.number}</span>
-                              <span className={`pill ${order.priority}`}>{titleCase(order.priority)}</span>
-                            </div>
-                            <h3>{order.summary}</h3>
-                            <p className="card-meta">
-                              <IconPin />
-                              {order.address}
-                              <span>{order.district.name}</span>
-                            </p>
-                            <div className="card-foot">
-                              <span className={`trade-chip ${order.trade}`}>
-                                <TradeIcon trade={order.trade} />
-                                {titleCase(order.trade)}
-                              </span>
-                              <span className="muted">{relativeTime(order.createdAt)}</span>
-                            </div>
-                            {order.assignment ? (
-                              <p className="crew-line">{order.assignment.crew.name}</p>
-                            ) : null}
-                            {order.status === "OPEN" && canAssign ? (
-                              <div
-                                className="card-actions"
-                                onClick={(event) => event.stopPropagation()}
-                              >
-                                <select
-                                  value={selectedCrews[order.id] || crewOptions[0]?.id || ""}
-                                  onChange={(event) =>
-                                    setSelectedCrews((current) => ({
-                                      ...current,
-                                      [order.id]: event.target.value,
-                                    }))
-                                  }
-                                >
-                                  {crewOptions.length === 0 ? (
-                                    <option value="">No matching crew</option>
-                                  ) : (
-                                    crewOptions.map((crew) => (
-                                      <option key={crew.id} value={crew.id}>
-                                        {crew.name}
-                                      </option>
-                                    ))
-                                  )}
-                                </select>
-                                <button
-                                  className="primary"
-                                  type="button"
-                                  onClick={() => assign(order)}
-                                  disabled={crewOptions.length === 0}
-                                >
-                                  Assign
-                                </button>
-                              </div>
-                            ) : null}
-                            {order.status === "ASSIGNED" && canAdvance ? (
-                              <div
-                                className="card-actions single"
-                                onClick={(event) => event.stopPropagation()}
-                              >
-                                <button
-                                  className="primary"
-                                  type="button"
-                                  onClick={() => advance(order, "IN_PROGRESS")}
-                                >
-                                  Start job
-                                </button>
-                              </div>
-                            ) : null}
-                            {order.status === "IN_PROGRESS" && canAdvance ? (
-                              <div
-                                className="card-actions single"
-                                onClick={(event) => event.stopPropagation()}
-                              >
-                                <button
-                                  className="primary"
-                                  type="button"
-                                  onClick={() => advance(order, "COMPLETE")}
-                                >
-                                  Close out
-                                </button>
-                              </div>
-                            ) : null}
-                          </article>
-                        );
-                      })
-                    )}
-                  </div>
-                </section>
-              );
-            },
-          )}
-        </div>
-      </section>
-
-      {selectedOrder ? (
-        <div className="drawer-scrim" onClick={() => setSelectedId(null)}>
-          <aside className="drawer" onClick={(event) => event.stopPropagation()}>
-            <header>
-              <div>
-                <p className="wo">{selectedOrder.number}</p>
-                <h2>{selectedOrder.summary}</h2>
-              </div>
-              <button className="icon-btn" type="button" onClick={() => setSelectedId(null)}>
-                <IconClose />
+              <button className="new-job" type="button" onClick={() => setCreateOpen(false)}>
+                Cancel
               </button>
-            </header>
-            <div className="drawer-pills">
-              <span className={`pill ${selectedOrder.priority}`}>{titleCase(selectedOrder.priority)}</span>
-              <span className={`trade-chip ${selectedOrder.trade}`}>
-                <TradeIcon trade={selectedOrder.trade} />
-                {titleCase(selectedOrder.trade)}
-              </span>
-              <span className={`pill ${selectedOrder.status.toLowerCase()}`}>
-                {titleCase(selectedOrder.status)}
-              </span>
-            </div>
-            <dl className="detail-grid">
-              <div>
-                <dt>Address</dt>
-                <dd>{selectedOrder.address}</dd>
+            </form>
+          ) : selectedOrder ? (
+            <>
+              <div className="wo">
+                {selectedOrder.number} · {titleCase(selectedOrder.status)}
               </div>
-              <div>
-                <dt>District</dt>
-                <dd>{selectedOrder.district.name}</dd>
+              <h2>{selectedOrder.summary}</h2>
+              <div className="sla">
+                <span>Opened</span>
+                <strong>{relativeTime(selectedOrder.createdAt) || "Seeded job"}</strong>
               </div>
-              <div>
-                <dt>Opened</dt>
-                <dd>{clockTime(selectedOrder.createdAt) || "Today"}</dd>
+              <div className="facts">
+                <div>
+                  <span>Address</span>
+                  <b>{selectedOrder.address}</b>
+                </div>
+                <div>
+                  <span>District</span>
+                  <b>{selectedOrder.district.name}</b>
+                </div>
+                <div>
+                  <span>Trade</span>
+                  <b>{titleCase(selectedOrder.trade)}</b>
+                </div>
+                <div>
+                  <span>Priority</span>
+                  <b>{titleCase(selectedOrder.priority)}</b>
+                </div>
+                <div>
+                  <span>Crew</span>
+                  <b>{selectedOrder.assignment?.crew.name || "Unassigned"}</b>
+                </div>
               </div>
-              <div>
-                <dt>Crew</dt>
-                <dd>{selectedOrder.assignment?.crew.name || "Unassigned"}</dd>
+              <div className="filters">
+                <select value={tradeFilter} onChange={(event) => setTradeFilter(event.target.value)}>
+                  <option value="all">All trades</option>
+                  <option value="water">Water</option>
+                  <option value="electric">Electric</option>
+                </select>
+                <select value={priorityFilter} onChange={(event) => setPriorityFilter(event.target.value)}>
+                  <option value="all">All priorities</option>
+                  <option value="emergency">Emergency</option>
+                  <option value="urgent">Urgent</option>
+                  <option value="routine">Routine</option>
+                </select>
+                <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+                  <option value="all">All statuses</option>
+                  <option value="OPEN">Open</option>
+                  <option value="ASSIGNED">Assigned</option>
+                  <option value="IN_PROGRESS">In progress</option>
+                  <option value="COMPLETE">Complete</option>
+                </select>
               </div>
-            </dl>
-
-            {selectedOrder.status === "OPEN" && canAssign ? (
-              <div className="drawer-actions">
-                <label>
-                  Assign crew
-                  <select
-                    value={selectedCrews[selectedOrder.id] || matchingCrews(selectedOrder)[0]?.id || ""}
-                    onChange={(event) =>
-                      setSelectedCrews((current) => ({
-                        ...current,
-                        [selectedOrder.id]: event.target.value,
-                      }))
+              {selectedOrder.status === "OPEN" && canAssign ? (
+                <>
+                  <label>
+                    Assign matching crew
+                    <select
+                      value={selectedCrews[selectedOrder.id] || matchingCrews(selectedOrder)[0]?.id || ""}
+                      onChange={(event) =>
+                        setSelectedCrews((current) => ({
+                          ...current,
+                          [selectedOrder.id]: event.target.value,
+                        }))
+                      }
+                    >
+                      {matchingCrews(selectedOrder).length === 0 ? (
+                        <option value="">No matching crew</option>
+                      ) : (
+                        matchingCrews(selectedOrder).map((crew) => (
+                          <option key={crew.id} value={crew.id}>
+                            {crew.name}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </label>
+                  <button
+                    className="assign"
+                    type="button"
+                    onClick={() => assign(selectedOrder)}
+                    disabled={matchingCrews(selectedOrder).length === 0}
+                  >
+                    Dispatch crew
+                  </button>
+                </>
+              ) : null}
+              {(selectedOrder.status === "ASSIGNED" || selectedOrder.status === "IN_PROGRESS") && canAdvance ? (
+                <>
+                  <label>
+                    Field note
+                    <textarea
+                      value={notes[selectedOrder.id] || ""}
+                      placeholder={selectedOrder.status === "IN_PROGRESS" ? "Closeout note" : "What did the crew find?"}
+                      onChange={(event) =>
+                        setNotes((current) => ({
+                          ...current,
+                          [selectedOrder.id]: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                  <button
+                    className="assign"
+                    type="button"
+                    onClick={() =>
+                      advance(selectedOrder, selectedOrder.status === "ASSIGNED" ? "IN_PROGRESS" : "COMPLETE")
                     }
                   >
-                    {matchingCrews(selectedOrder).map((crew) => (
-                      <option key={crew.id} value={crew.id}>
-                        {crew.name} · {crew.status}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button className="primary wide" type="button" onClick={() => assign(selectedOrder)}>
-                  Assign crew
+                    {selectedOrder.status === "ASSIGNED" ? "Mark in progress" : "Complete job"}
+                  </button>
+                </>
+              ) : null}
+              {canCreate ? (
+                <button className="new-job" type="button" onClick={() => setCreateOpen(true)}>
+                  Open new work order
                 </button>
-              </div>
-            ) : null}
-
-            {(selectedOrder.status === "ASSIGNED" || selectedOrder.status === "IN_PROGRESS") &&
-            canAdvance ? (
-              <div className="drawer-actions">
-                <label>
-                  Field note
-                  <textarea
-                    value={notes[selectedOrder.id] || ""}
-                    placeholder={
-                      selectedOrder.status === "IN_PROGRESS"
-                        ? "Closeout note"
-                        : "What did the crew find?"
-                    }
-                    onChange={(event) =>
-                      setNotes((current) => ({
-                        ...current,
-                        [selectedOrder.id]: event.target.value,
-                      }))
-                    }
-                  />
-                </label>
-                <button
-                  className="primary wide"
-                  type="button"
-                  onClick={() =>
-                    advance(
-                      selectedOrder,
-                      selectedOrder.status === "ASSIGNED" ? "IN_PROGRESS" : "COMPLETE",
-                    )
-                  }
-                >
-                  {selectedOrder.status === "ASSIGNED" ? "Mark in progress" : "Complete job"}
-                </button>
-              </div>
-            ) : null}
-
-            <section className="timeline">
-              <h3>Job history</h3>
-              <ol>
-                <li>
-                  <strong>Opened</strong>
-                  <span>{clockTime(selectedOrder.createdAt) || "Seeded job"}</span>
-                </li>
+              ) : null}
+              <div className="hist">
+                <p>Opened {clockTime(selectedOrder.createdAt) || "with the seed"} · Dana Ruiz desk</p>
                 {selectedOrder.assignment ? (
-                  <li>
-                    <strong>Assigned to {selectedOrder.assignment.crew.name}</strong>
-                    <span>
-                      {selectedOrder.assignment.dispatcherName}
-                      {selectedOrder.assignment.assignedAt
-                        ? ` · ${clockTime(selectedOrder.assignment.assignedAt)}`
-                        : ""}
-                    </span>
-                  </li>
-                ) : null}
-                {selectedOrder.statusEvents.map((event) => (
-                  <li key={event.id}>
-                    <strong>
+                  <p>
+                    Assigned to {selectedOrder.assignment.crew.name}
+                    {selectedOrder.assignment.assignedAt ? ` · ${clockTime(selectedOrder.assignment.assignedAt)}` : ""}
+                  </p>
+                ) : (
+                  <p>Waiting on assignment</p>
+                )}
+                <ul>
+                  {selectedOrder.statusEvents.map((event) => (
+                    <li key={event.id}>
                       {titleCase(event.status)} · {event.actorName}
-                    </strong>
-                    <span>
-                      {event.note || "No note"}
-                      {event.createdAt ? ` · ${clockTime(event.createdAt)}` : ""}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            </section>
-          </aside>
-        </div>
-      ) : null}
-
-      {createOpen ? (
-        <div className="drawer-scrim" onClick={() => setCreateOpen(false)}>
-          <form
-            className="drawer create-drawer"
-            onClick={(event) => event.stopPropagation()}
-            onSubmit={createOrder}
-          >
-            <header>
-              <div>
-                <p className="eyebrow">New ticket</p>
-                <h2>Open a work order</h2>
+                      {event.note ? ` · ${event.note}` : ""}
+                    </li>
+                  ))}
+                </ul>
               </div>
-              <button className="icon-btn" type="button" onClick={() => setCreateOpen(false)}>
-                <IconClose />
-              </button>
-            </header>
-            <div className="choice-row">
-              {["water", "electric"].map((trade) => (
-                <button
-                  key={trade}
-                  className={`choice ${trade} ${draftTrade === trade ? "active" : ""}`}
-                  type="button"
-                  onClick={() => setDraftTrade(trade)}
-                >
-                  <TradeIcon trade={trade} />
-                  {titleCase(trade)}
+            </>
+          ) : (
+            <>
+              <h2>No jobs on the map</h2>
+              <p className="hist">Open a work order to put the first pin on the CAD desk.</p>
+              {canCreate ? (
+                <button className="new-job" type="button" onClick={() => setCreateOpen(true)}>
+                  Open new work order
                 </button>
-              ))}
-            </div>
-            <div className="choice-row">
-              {["routine", "urgent", "emergency"].map((priority) => (
-                <button
-                  key={priority}
-                  className={`choice ${priority} ${draftPriority === priority ? "active" : ""}`}
-                  type="button"
-                  onClick={() => setDraftPriority(priority)}
-                >
-                  {titleCase(priority)}
-                </button>
-              ))}
-            </div>
-            <label>
-              District
-              <select name="district" defaultValue={districts[0]?.name || "North"}>
-                {districts.map((district) => (
-                  <option key={district.id} value={district.name}>
-                    {district.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Address
-              <input name="address" placeholder="418 Cedar Ave" required />
-            </label>
-            <label>
-              Summary
-              <input name="summary" placeholder="Water main leak at the curb stop" required />
-            </label>
-            <button className="primary wide" type="submit">
-              Create work order
+              ) : null}
+            </>
+          )}
+        </aside>
+      </div>
+
+      <div className="units">
+        {crews.map((crew) => {
+          const load = crewLoad(crew);
+          return (
+            <button
+              className={`unit ${load ? "busy" : ""} ${crewFilter === crew.id ? "active" : ""}`}
+              key={crew.id}
+              type="button"
+              onClick={() => setCrewFilter(crewFilter === crew.id ? "all" : crew.id)}
+            >
+              <strong>{crew.name}</strong>
+              <span>
+                {load ? `${load} live` : "Available"} · {titleCase(crew.trade)} · {crew.district.name}
+              </span>
             </button>
-          </form>
-        </div>
-      ) : null}
+          );
+        })}
+      </div>
     </div>
   );
 }
